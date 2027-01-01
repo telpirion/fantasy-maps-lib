@@ -27,3 +27,12 @@ def test_posts_make_nice_filename(post_name):
 
     assert actual_filename
     assert "/" not in actual_filename
+    assert actual_filename.endswith(".35x49.jpg")
+
+
+def test_posts_make_nice_filename_sanitizes_special_chars():
+    tricky = "[OC] Cliff Ruins | Animated Battlemap (32X18)"
+    actual_filename = posts.make_nice_filename(tricky)
+    assert actual_filename.endswith(".32x18.jpg")
+    for bad in ("/", "|", "[", "]", "(", ")", " "):
+        assert bad not in actual_filename

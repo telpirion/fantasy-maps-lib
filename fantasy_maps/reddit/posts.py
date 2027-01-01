@@ -64,6 +64,9 @@ def convert_posts_to_dicts(
     return filtered_posts
 
 
+_NLP = None
+
+
 def make_nice_filename(name: str) -> str:
     """Converts Reddit post title into a meaningful(ish) filename.
 
@@ -71,14 +74,14 @@ def make_nice_filename(name: str) -> str:
         name (str): title of the post
 
     Returns:
-        String. Format is `<adj.>-<nouns>.<cols>x<rows>.jpg`
+        String. Format is `<adj.>_<nouns>.<cols>x<rows>.jpg`
     """
 
-    dims = re.findall('\d+x\d+', name)
+    dims = re.findall(r"\d+[xX]\d+", name)
     if len(dims) == 0:
         return ""
 
-    dims = dims[0].split("x")
+    dims = re.split(r"[xX]", dims[0])
     if len(dims) != 2:
         return ""
 
@@ -89,8 +92,10 @@ def make_nice_filename(name: str) -> str:
         tokens = tokens[:6]  # Arbitrarily keep new names to six words or less
         new_name = "_".join(tokens)
 
-    # Remove any sensitive characters
-    new_name = re.sub(r'[\/|;|\']+', '', new_name)
+    # Remove any filesystem-unsafe or sensitive characters
+    new_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", new_name).strip("_")
+    if not new_name:
+        new_name = "map"
 
     return f"{new_name}.{dims[0]}x{dims[1]}.jpg"
 
@@ -104,14 +109,15 @@ def get_tokens(title: str) -> List[str]:
     Returns:
         List of string. Words to use in a filename.
     """
+    global _NLP
     POS = ["PROPN", "NOUN", "ADJ"]
 
-    spacy.prefer_gpu()
-    nlp = spacy.load("en_core_web_sm")
+    if _NLP is None:
+        _NLP = spacy.load("en_core_web_sm")
 
     words = []
 
-    tokens = nlp(title)
+    tokens = _NLP(title)
     for t in tokens:
         pos = t.pos_
 

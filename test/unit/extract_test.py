@@ -118,3 +118,28 @@ def test_compute_bboxes(img_metadata):
     assert math.isclose(actual_last_bbox.y_max, expected_y_max)
     assert math.isclose(actual_last_bbox.x_min, expected_x_min)
     assert math.isclose(actual_last_bbox.y_min, expected_y_min)
+
+
+def test_image_metadata_to_dict_idempotent(img_metadata):
+    img_metadata.bboxes = extract.compute_bboxes(img_metadata=img_metadata)
+    first = img_metadata.to_dict()
+    second = img_metadata.to_dict()
+    assert first == second
+    assert "_width" not in first
+    assert first["width"] == img_metadata.width
+    assert len(first["bboxes"]) == len(img_metadata.bboxes)
+
+
+def test_infer_grid_orientation():
+    # Swapped 80x25 on 1600x5120 -> 25x80 (64x64 cells)
+    assert extract.infer_grid_orientation(1600, 5120, 80, 25) == (25, 80)
+    # Already correct 32x56 on 4800x8400 -> unchanged
+    assert extract.infer_grid_orientation(4800, 8400, 32, 56) == (32, 56)
+
+
+def test_compute_bboxes_include_edges(img_metadata):
+    all_bboxes = extract.compute_bboxes(img_metadata=img_metadata, include_edges=True)
+    assert len(all_bboxes) == img_metadata.columns * img_metadata.rows
+    for b in all_bboxes:
+        assert 0.0 <= b.x_min < b.x_max <= 1.0
+        assert 0.0 <= b.y_min < b.y_max <= 1.0

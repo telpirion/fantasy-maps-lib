@@ -1,11 +1,17 @@
+import os
+
 from google.cloud import storage
 
 from fantasy_maps.image import ImageMetadata
 
-def store_image_gcs(*, project_id: str, 
-                    img_metadata: ImageMetadata,
-                    bucket_name: str,
-                    prefix: str):
+
+def store_image_gcs(
+    *,
+    project_id: str,
+    img_metadata: ImageMetadata,
+    bucket_name: str,
+    prefix: str,
+):
     """Copies a local image to Google Cloud Storage.
 
     Arguments:
@@ -22,9 +28,10 @@ def store_image_gcs(*, project_id: str,
     bucket = storage_client.bucket(bucket_name)
 
     local_path = img_metadata.path
-    file_name = local_path.split("/")[-1]
-    img_gcs_uri = f"gs://{bucket_name}/{prefix}/{file_name}"
-    blob_name = f"{prefix}/{file_name}"
+    file_name = os.path.basename(local_path)
+    clean_prefix = prefix.strip("/")
+    blob_name = f"{clean_prefix}/{file_name}" if clean_prefix else file_name
+    img_gcs_uri = f"gs://{bucket_name}/{blob_name}"
 
     file_blob = bucket.blob(blob_name)
     file_blob.upload_from_filename(local_path)

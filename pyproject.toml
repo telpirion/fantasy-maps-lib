@@ -12,7 +12,6 @@ dependencies = [
   "google-cloud-aiplatform",
   "google-cloud-firestore",
   "google-cloud-storage",
-  "imgaug", 
   "jsonlines",
   "numpy",
   "pandas",

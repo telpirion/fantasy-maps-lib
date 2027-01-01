@@ -27,6 +27,8 @@ def convert_fantasy_map_to_bounding_boxes(map_dict: dict) -> Tuple:
     width = map_dict["imageWidth"]
     cell_width = map_dict["cellWidth"]
     cell_height = map_dict["cellHeight"]
+    offset_x = map_dict.get("cellOffsetX", map_dict.get("cellsOffsetX", 0))
+    offset_y = map_dict.get("cellOffsetY", map_dict.get("cellsOffsetY", 0))
 
     num_columns = math.floor(width / cell_width) - 1
     num_rows = math.floor(height / cell_height) - 1
@@ -35,15 +37,15 @@ def convert_fantasy_map_to_bounding_boxes(map_dict: dict) -> Tuple:
 
     for x in range(1, num_columns):
         for y in range(1, num_rows):
-            x_min_tmp = map_dict["cellOffsetX"] + (cell_width * x) - 2
+            x_min_tmp = offset_x + (cell_width * x) - 2
             x_max_tmp = x_min_tmp + cell_width + 4
-            y_min_tmp = map_dict["cellOffsetY"] + (cell_height * y) - 2
+            y_min_tmp = offset_y + (cell_height * y) - 2
             y_max_tmp = y_min_tmp + cell_height + 4
 
-            x_min_train = x_min_tmp / width
-            x_max_train = x_max_tmp / width
-            y_min_train = y_min_tmp / height
-            y_max_train = y_max_tmp / height
+            x_min_train = max(0.0, min(1.0, x_min_tmp / width))
+            x_max_train = max(0.0, min(1.0, x_max_tmp / width))
+            y_min_train = max(0.0, min(1.0, y_min_tmp / height))
+            y_max_train = max(0.0, min(1.0, y_max_tmp / height))
 
             bboxes.append(
                 {
@@ -115,7 +117,6 @@ def convert_batch_predictions_to_training_data(
         None if all predictions are below the minimum confidence value
     """
     try:
-        print(json_data)
         image_gcs_uri = json_data["instance"]["content"]
         prediction = json_data["prediction"]
         bboxes = []

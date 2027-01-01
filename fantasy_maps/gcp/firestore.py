@@ -1,13 +1,16 @@
-from google.cloud import firestore
+import os
 
-import json
+from google.cloud import firestore
 
 from fantasy_maps.image.image_metadata import ImageMetadata
 
-def store_metadata_fs(*,
-                      project_id: str,
-                      img_metadata: ImageMetadata,
-                      collection_name: str):
+
+def store_metadata_fs(
+    *,
+    project_id: str,
+    img_metadata: ImageMetadata,
+    collection_name: str,
+):
     """Upserts image metadata into a Firestore collection.
 
     Arguments:
@@ -18,10 +21,10 @@ def store_metadata_fs(*,
 
     client = firestore.Client(project=project_id)
 
-    img_dict = img_metadata.to_dict()
+    img_dict = dict(img_metadata.to_dict())
 
     # clean up the data a little bit before upserting
-    file_name = img_metadata.path.split("/")[-1]
+    file_name = os.path.basename(img_metadata.path)
     img_dict.pop("path", None)
     img_dict["filename"] = file_name
     uid = img_metadata.uid

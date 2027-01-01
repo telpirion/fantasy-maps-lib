@@ -23,15 +23,15 @@ class BBox:
     x_max: float
     y_min: float
     y_max: float
-    label: str = 'grid_cell'
+    label: str = "cell"
 
     def to_dict(self) -> Mapping[str, Union[float, str]]:
         return {
-            'xMin': self.x_min,
-            'xMax': self.x_max,
-            'yMin': self.y_min,
-            'yMax': self.y_max,
-            'displayName': self.label,
+            "xMin": self.x_min,
+            "xMax": self.x_max,
+            "yMin": self.y_min,
+            "yMax": self.y_max,
+            "displayName": self.label,
         }
 
     def __str__(self):
@@ -39,8 +39,8 @@ class BBox:
 
 
 class ImageMetadata:
-    '''Dataclass for storing information about a FantasyMap. 
-    '''
+    """Dataclass-like container for storing information about a FantasyMap."""
+
     _columns: int = 1
     _rows: int = 1
     _width: int = 0
@@ -51,10 +51,10 @@ class ImageMetadata:
     title: str
 
     # Set default values
-    path: str = ''
-    gcs_uri: str = ''
-    uid: str = ''
-    parent_uid: str = ''
+    path: str = ""
+    gcs_uri: str = ""
+    uid: str = ""
+    parent_uid: str = ""
     is_shard: bool = False
     bboxes: Sequence[BBox] = field(default_factory=list)
     cell_width: int = 0
@@ -68,43 +68,94 @@ class ImageMetadata:
         self.rid = rid
         self.title = title
         self.bboxes = []
+        self._explicit_cell_width = False
+        self._explicit_cell_height = False
+
+        # Apply dimensional properties first, then explicit cell overrides last
+        # so kwargs ordering does not accidentally clobber explicit cell sizes.
+        explicit_cw = kwargs.pop("cell_width", None)
+        explicit_ch = kwargs.pop("cell_height", None)
 
         for k, v in kwargs.items():
             setattr(self, k, v)
 
-    def to_dict(self) -> Mapping[str, Union[str, int, float, None]]:
-        bb = [b.to_dict() for b in self.bboxes]
+        if explicit_cw is not None:
+            self.cell_width = explicit_cw
+            self._explicit_cell_width = explicit_cw > 0
+        if explicit_ch is not None:
+            self.cell_height = explicit_ch
+            self._explicit_cell_height = explicit_ch > 0
+
+    def to_dict(self) -> Mapping[str, Union[str, int, float, bool, list, dict, None]]:
+        bb = [b.to_dict() if isinstance(b, BBox) else dict(b) for b in self.bboxes]
         vtt = self.to_vtt()
-        self_dict = self.__dict__
-        self_dict['bboxes'] = bb
-        self_dict['vtt'] = vtt
-        return self_dict
+        return {
+            "url": self.url,
+            "rid": self.rid,
+            "title": self.title,
+            "path": self.path,
+            "gcs_uri": self.gcs_uri,
+            "uid": self.uid,
+            "parent_uid": self.parent_uid,
+            "is_shard": self.is_shard,
+            "width": self._width,
+            "height": self._height,
+            "columns": self._columns,
+            "rows": self._rows,
+            "cell_width": self.cell_width,
+            "cell_height": self.cell_height,
+            "cell_offset_x": self.cell_offset_x,
+            "cell_offset_y": self.cell_offset_y,
+            "is_usable": self.is_usable,
+            "bboxes": bb,
+            "vtt": vtt,
+        }
 
     def __str__(self):
         return json.dumps(self.to_dict())
 
     def to_vtt(self):
-        if (self.columns > 1 and self.cell_width == 0):
-            self.cell_width = int(self.width / self.columns)
+        if self.columns > 0 and self.cell_width == 0 and self.width > 0:
+            self.cell_width = int(round(self.exact_cell_width))
 
-        if (self.rows > 1 and self.cell_height == 0):
-            self.cell_height = int(self.height / self.rows)
+        if self.rows > 0 and self.cell_height == 0 and self.height > 0:
+            self.cell_height = int(round(self.exact_cell_height))
 
         return {
-            'imageHeight': int(self.height),
-            'imageWidth': int(self.width),
-            'cellHeight': self.cell_height,
-            'cellWidth': self.cell_width,
-            'cellsOffsetX': self.cell_offset_x,
-            'cellsOffsetY': self.cell_offset_y,
+            "imageHeight": int(self.height),
+            "imageWidth": int(self.width),
+            "cellHeight": int(self.cell_height),
+            "cellWidth": int(self.cell_width),
+            "cellsOffsetX": int(self.cell_offset_x),
+            "cellsOffsetY": int(self.cell_offset_y),
         }
+
+    @property
+    def exact_cell_width(self) -> float:
+        """Exact floating-point cell width to avoid integer truncation drift."""
+        if self._explicit_cell_width and self.cell_width > 0:
+            return float(self.cell_width)
+        if self._width > 0 and self._columns > 0:
+            return (self._width - self.cell_offset_x) / self._columns
+        return float(self.cell_width)
+
+    @property
+    def exact_cell_height(self) -> float:
+        """Exact floating-point cell height to avoid integer truncation drift."""
+        if self._explicit_cell_height and self.cell_height > 0:
+            return float(self.cell_height)
+        if self._height > 0 and self._rows > 0:
+            return (self._height - self.cell_offset_y) / self._rows
+        return float(self.cell_height)
 
     def _calculate_cell_dimensions(self):
         if not (self._width and self._height and self._rows and self._columns):
             return
 
-        self.cell_width = int(self._width / self._columns)
-        self.cell_height = int(self._height / self._rows)
+        if not self._explicit_cell_width:
+            self.cell_width = int(round((self._width - self.cell_offset_x) / self._columns))
+        if not self._explicit_cell_height:
+            self.cell_height = int(round((self._height - self.cell_offset_y) / self._rows))
 
     @property
     def num_bboxes(self) -> int:

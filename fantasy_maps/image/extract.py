@@ -72,75 +72,114 @@ def get_image_width_and_height(path):
         Tuple of width, height
     """
     try:
-        img = Image.open(path)
-        w, h = img.size
+        with Image.open(path) as img:
+            w, h = img.size
 
-    except DecompressionBombError:
-        print(f"Image too large: {path}")
+    except (DecompressionBombError, OSError):
+        print(f"Image unreadable or too large: {path}")
         return (0, 0)
 
     return (math.floor(w), math.floor(h))
 
 
+def infer_grid_orientation(
+    width: int, height: int, columns: int, rows: int
+) -> tuple[int, int]:
+    """Detects and corrects swapped (rows, cols) grid dimensions.
+
+    Battlemap filenames from Reddit sometimes specify ``RxC`` instead of
+    ``CxR``. When swapping ``(columns, rows)`` produces substantially more
+    square grid cells (aspect ratio much closer to 1.0), returns the corrected
+    ``(columns, rows)`` tuple.
+    """
+    if width <= 0 or height <= 0 or columns <= 0 or rows <= 0:
+        return (columns, rows)
+
+    orig_cw = width / columns
+    orig_ch = height / rows
+    orig_ratio = max(orig_cw / orig_ch, orig_ch / orig_cw)
+
+    swap_cw = width / rows
+    swap_ch = height / columns
+    swap_ratio = max(swap_cw / swap_ch, swap_ch / swap_cw)
+
+    if orig_ratio > 1.35 and swap_ratio < 1.2 and swap_ratio < orig_ratio:
+        return (rows, columns)
+    return (columns, rows)
+
+
 def compute_bboxes(
     *,
     img_metadata: ImageMetadata,
+    include_edges: bool = False,
+    border_px: int = 1,
 ):
-    """Determines bounding boxes for image object detection.
+    """Determines normalized bounding boxes for image object detection.
+
+    Uses exact floating-point cell dimensions and honors ``cell_offset_x`` /
+    ``cell_offset_y`` to prevent cumulative gridline drift across large maps.
 
     Arguments:
-        img_data_dict: a dict containing width, height, columns, rows of an img
-        cell_width (int): the width of cells in the image
-        cell_height (int): the height of cells in the image
+        img_metadata: ImageMetadata instance with width, height, columns, rows
+        include_edges: if False (default), omits the outermost 1-cell border
+            ring (matching Vertex AI training data convention); if True, emits
+            bounding boxes for every cell in the grid
+        border_px: pixel padding around each cell box (default 1)
 
     Returns:
-        List of dict with dimensions of each cell "normalized" in COCO format:
-        represented as a percentage of total width or height.
+        List of BBox objects with normalized coordinates in [0.0, 1.0].
     """
     bboxes = []
     try:
-        if img_metadata:
-            width = img_metadata.width
-            height = img_metadata.height
-            columns = img_metadata.columns
-            rows = img_metadata.rows
-            cell_width = img_metadata.cell_width
-            cell_height = img_metadata.cell_height
-        else:
+        if not img_metadata:
             return bboxes
 
-        BORDER = 1  # 1px border around the outside of the cell
+        width = img_metadata.width
+        height = img_metadata.height
+        columns = img_metadata.columns
+        rows = img_metadata.rows
+        cell_width = img_metadata.exact_cell_width
+        cell_height = img_metadata.exact_cell_height
+        offset_x = img_metadata.cell_offset_x
+        offset_y = img_metadata.cell_offset_y
+
+        if width <= 0 or height <= 0 or columns <= 0 or rows <= 0:
+            return bboxes
+        if cell_width <= 0 or cell_height <= 0:
+            return bboxes
+
         LABEL = "cell"
 
-        x_coords = []
-        curr_x_min = cell_width - BORDER
-        curr_x_max = (2 * cell_width) + BORDER
-        for _ in range(0, columns - 2):
-            x_coords.append(
-                {
-                    "xMin": curr_x_min / width,
-                    "xMax": curr_x_max / width,
-                }
-            )
-            curr_x_min += cell_width
-            curr_x_max += cell_width
+        col_start = 0 if include_edges else 1
+        col_end = columns if include_edges else columns - 1
+        row_start = 0 if include_edges else 1
+        row_end = rows if include_edges else rows - 1
 
-        curr_y_min = cell_height - BORDER
-        curr_y_max = (2 * cell_height) + BORDER
-        for _ in range(0, rows - 2):
-            tmp_bboxes = [
-                BBox(
-                    x_max=x["xMax"],
-                    x_min=x["xMin"],
-                    y_max=curr_y_max / height,
-                    y_min=curr_y_min / height,
-                    label=LABEL,
+        if col_end <= col_start or row_end <= row_start:
+            return bboxes
+
+        x_coords = []
+        for col in range(col_start, col_end):
+            x_min = max(0.0, (offset_x + col * cell_width - border_px) / width)
+            x_max = min(1.0, (offset_x + (col + 1) * cell_width + border_px) / width)
+            if x_max > x_min:
+                x_coords.append({"xMin": x_min, "xMax": x_max})
+
+        for row in range(row_start, row_end):
+            y_min = max(0.0, (offset_y + row * cell_height - border_px) / height)
+            y_max = min(1.0, (offset_y + (row + 1) * cell_height + border_px) / height)
+            if y_max <= y_min:
+                continue
+            for x in x_coords:
+                bboxes.append(
+                    BBox(
+                        x_max=x["xMax"],
+                        x_min=x["xMin"],
+                        y_max=y_max,
+                        y_min=y_min,
+                        label=LABEL,
+                    )
                 )
-                for x in x_coords
-            ]
-            bboxes = bboxes + tmp_bboxes
-            curr_y_min += cell_height
-            curr_y_max += cell_height
 
     except Exception as e:
         print(f"Error: {e}\n{img_metadata}:")
